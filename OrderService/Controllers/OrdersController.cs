@@ -4,8 +4,11 @@ using System.Net.Http.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microservices.Shared;
 using OrderService.Data;
 using OrderService.Models;
+using Polly.CircuitBreaker;
+using Polly.Timeout;
 
 namespace OrderService.Controllers;
 
@@ -32,7 +35,7 @@ public sealed class OrdersController(OrderDbContext context, IHttpClientFactory 
     {
         var userClient = httpClientFactory.CreateClient("UserService");
         using var userRequest = CreateAuthenticatedRequest($"/api/users/{request.UserId}");
-        using var userResponse = await userClient.SendAsync(userRequest, cancellationToken);
+        using var userResponse = await SendDependencyRequestAsync(userClient, userRequest, cancellationToken);
         if (userResponse.StatusCode == HttpStatusCode.NotFound)
         {
             return BadRequest(new { message = "User does not exist." });
@@ -45,7 +48,7 @@ public sealed class OrdersController(OrderDbContext context, IHttpClientFactory 
 
         var productClient = httpClientFactory.CreateClient("ProductService");
         using var productRequest = CreateAuthenticatedRequest($"/api/products/{request.ProductId}");
-        using var productResponse = await productClient.SendAsync(productRequest, cancellationToken);
+        using var productResponse = await SendDependencyRequestAsync(productClient, productRequest, cancellationToken);
         if (productResponse.StatusCode == HttpStatusCode.NotFound)
         {
             return BadRequest(new { message = "Product does not exist." });
@@ -99,6 +102,29 @@ public sealed class OrdersController(OrderDbContext context, IHttpClientFactory 
         }
 
         return message;
+    }
+
+    private static async Task<HttpResponseMessage> SendDependencyRequestAsync(
+        HttpClient client,
+        HttpRequestMessage request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await client.SendAsync(request, cancellationToken);
+        }
+        catch (TimeoutRejectedException exception)
+        {
+            throw ServiceApiException.DependencyTimedOut(exception);
+        }
+        catch (BrokenCircuitException exception)
+        {
+            throw ServiceApiException.DependencyCircuitOpen(exception);
+        }
+        catch (HttpRequestException exception)
+        {
+            throw ServiceApiException.DependencyUnavailable(exception);
+        }
     }
 
     private sealed class ProductResponse

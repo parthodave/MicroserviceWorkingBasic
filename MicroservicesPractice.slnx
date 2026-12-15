@@ -1,6 +1,7 @@
 <Solution>
   <Project Path="ApiGateway/ApiGateway.csproj" />
   <Project Path="AuthService/AuthService.csproj" />
+  <Project Path="Microservices.Shared/Microservices.Shared.csproj" />
   <Project Path="OrderService/OrderService.csproj" />
   <Project Path="ProductService/ProductService.csproj" />
   <Project Path="UserService/UserService.csproj" />

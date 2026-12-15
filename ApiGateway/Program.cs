@@ -1,6 +1,7 @@
 ﻿using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
+using Microservices.Shared;
 using Ocelot.DependencyInjection;
 using Ocelot.Middleware;
 
@@ -30,8 +31,10 @@ builder.Services
         };
     });
 builder.Services.AddAuthorization();
+builder.Services.AddServiceExceptionHandling();
 builder.Services.AddOcelot();
 
 var app = builder.Build();
+app.UseServiceExceptionHandling();
 await app.UseOcelot();
 app.Run();

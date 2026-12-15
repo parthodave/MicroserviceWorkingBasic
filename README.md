@@ -113,7 +113,15 @@ Authentication/authorization exercises:
 - AuthService uses the tutorial's hardcoded demo identities (`admin/admin123` and `rahul/rahul123`). Do not use these credentials or this login implementation in production. A real auth system needs a user store, password hashing, account lifecycle, refresh/revocation strategy, rate limiting, and careful key rotation.
 - SQL Server must be available locally; if LocalDB is not installed, install it or update the three connection strings before applying migrations.
 - The tutorial's final working example is User/Product/Order plus Auth and Gateway. PaymentService and InventoryService appear in an architecture diagram but are not implemented here.
-- This exercise demonstrates synchronous HTTP calls and independent databases; it does not implement a message broker, distributed transactions/saga, retries/circuit breakers, service discovery, container orchestration, centralized tracing/metrics, or production deployment. These are natural next lessons after the happy path works.
+- This exercise demonstrates synchronous HTTP calls and independent databases; it does not implement a message broker, distributed transactions/saga, service discovery, container orchestration, centralized tracing/metrics, or production deployment. These are natural next lessons after the happy path works.
 - HTTP is used for local learning. Use HTTPS and a managed identity/secret store for a real deployment.
+
+## Error handling
+
+All five HTTP hosts use the shared `Microservices.Shared` exception handler. Unhandled exceptions are logged server-side with the endpoint and trace ID, while clients receive a generic `500` Problem Details response without exception messages or stack traces. Expected errors can use `ServiceApiException` to return a safe status, stable error code, and public message. Empty `4xx`/`5xx` responses (including route-not-found and authorization responses) are formatted as Problem Details; existing controller response bodies are left intact.
+
+Problem Details include a `traceId`. Use it to correlate a client response with the server logs. Caller-aborted requests are not converted into `500` responses. OrderService maps downstream connection failures to `502`, an open circuit to `503`, and resilience timeouts to `504`.
+
+To try this in Postman, request a nonexistent path on a service and inspect the `application/problem+json` response and `traceId`. For downstream handling, submit a valid order while UserService or ProductService is stopped; inspect the `502` response, then send repeated requests to exercise the circuit breaker and observe `503`. A dependency that accepts a request but does not respond before the configured timeout should produce `504`.
 
 
