@@ -2,6 +2,7 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.Extensions.Http.Resilience;
 using OrderService.Data;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -10,16 +11,10 @@ builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 builder.Services.AddDbContext<OrderDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
-builder.Services.AddHttpClient("UserService", client =>
-{
-    client.BaseAddress = new Uri(builder.Configuration["Services:UserService"]!);
-    client.Timeout = TimeSpan.FromSeconds(10);
-});
-builder.Services.AddHttpClient("ProductService", client =>
-{
-    client.BaseAddress = new Uri(builder.Configuration["Services:ProductService"]!);
-    client.Timeout = TimeSpan.FromSeconds(10);
-});
+
+RegisterResilientClient("UserService", "Services:UserService");
+RegisterResilientClient("ProductService", "Services:ProductService");
+
 builder.Services.AddHealthChecks();
 
 var jwtSecret = builder.Configuration["Jwt:Secret"];
@@ -59,3 +54,35 @@ app.MapControllers();
 app.MapHealthChecks("/health");
 
 app.Run();
+
+void RegisterResilientClient(string clientName, string configurationKey)
+{
+    var configuredAddress = builder.Configuration[configurationKey];
+    if (!Uri.TryCreate(configuredAddress, UriKind.Absolute, out var baseAddress) ||
+        (baseAddress.Scheme != Uri.UriSchemeHttp && baseAddress.Scheme != Uri.UriSchemeHttps))
+    {
+        throw new InvalidOperationException($"Configuration '{configurationKey}' must be an absolute HTTP or HTTPS URL.");
+    }
+
+    builder.Services
+        .AddHttpClient(clientName, client =>
+        {
+            client.BaseAddress = baseAddress;
+            client.Timeout = Timeout.InfiniteTimeSpan;
+        })
+        .AddStandardResilienceHandler(options =>
+        {
+            options.Retry.MaxRetryAttempts = 2;
+            options.Retry.Delay = TimeSpan.FromMilliseconds(250);
+            options.Retry.UseJitter = true;
+            options.Retry.DisableFor(HttpMethod.Post, HttpMethod.Put, HttpMethod.Patch, HttpMethod.Delete, HttpMethod.Connect);
+
+            options.CircuitBreaker.FailureRatio = 0.5;
+            options.CircuitBreaker.MinimumThroughput = 5;
+            options.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(20);
+            options.CircuitBreaker.BreakDuration = TimeSpan.FromSeconds(10);
+
+            options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(3);
+            options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(8);
+        });
+}
